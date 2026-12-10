@@ -1,14 +1,9 @@
 name: Verify NULL ROOM root redirect
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - .github/workflows/verify-root.yml
   workflow_run:
     workflows:
-      - Publish NULL ROOM root redirect
+      - pages build and deployment
     types:
       - completed
   workflow_dispatch:
@@ -28,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Verify root-domain redirect and 3D destination
+      - name: Verify live root HTML uses one guarded redirect
         shell: bash
         run: |
           set -euo pipefail
@@ -38,8 +33,7 @@ jobs:
 
           for path in "/" "/index.html"; do
             file="/tmp/root-$(echo "${path}" | tr '/.' '__').html"
-            status="$(curl --location --silent --show-error \
-              --connect-timeout 10 --max-time 30 \
+            status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
               --header 'Cache-Control: no-cache' \
               --output "${file}" --write-out '%{http_code}' \
               "${ROOT}${path}?root_probe=${PROBE}")"
@@ -48,20 +42,80 @@ jobs:
               echo "::error::Root path ${path} is not served."
               exit 1
             }
+            if grep -Eiq 'http-equiv=["'\''"]?refresh' "${file}"; then
+              echo "::error::A second meta-refresh redirect was found."
+              exit 1
+            fi
+            count="$(grep -o 'window\.location\.replace' "${file}" | wc -l | tr -d ' ')"
+            [ "${count}" = "1" ] || {
+              echo "::error::Expected exactly one JavaScript navigation, found ${count}."
+              exit 1
+            }
             grep -Fq "${DEST}" "${file}" || {
               echo "::error::Root path ${path} does not point to the NULL_ROOM-3D project site."
               exit 1
             }
           done
 
-          destination_status="$(curl --location --silent --show-error \
-            --connect-timeout 10 --max-time 30 \
+          echo "=== Execute the actual redirect script in a path simulation ==="
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const html = fs.readFileSync('/tmp/root-__.html', 'utf8');
+          const match = html.match(/<script>([\s\S]*?)<\/script>/i);
+          if (!match) throw new Error('Redirect script not found');
+          const script = match[1];
+          const origin = 'https://elizuchith362-create.github.io';
+          const destination = origin + '/NULL_ROOM-3D/';
+          const cases = [
+            { path: '/', expected: 1 },
+            { path: '/index.html', expected: 1 },
+            { path: '/NULL_ROOM-3D', expected: 0 },
+            { path: '/NULL_ROOM-3D/', expected: 0 },
+            { path: '/NULL_ROOM-3D/index.html', expected: 0 }
+          ];
+          for (const test of cases) {
+            const navigations = [];
+            const fallback = { href: '' };
+            const context = {
+              URL,
+              window: {
+                location: {
+                  origin,
+                  pathname: test.path,
+                  replace: url => navigations.push(url)
+                }
+              },
+              document: { getElementById: () => fallback }
+            };
+            vm.runInNewContext(script, context);
+            if (navigations.length !== test.expected) {
+              throw new Error(test.path + ': expected ' + test.expected +
+                ' navigation(s), got ' + navigations.length);
+            }
+            if (test.expected && navigations[0] !== destination) {
+              throw new Error(test.path + ': unexpected target ' + navigations[0]);
+            }
+            if (fallback.href !== destination) {
+              throw new Error(test.path + ': fallback link has wrong destination');
+            }
+            console.log('PASS ' + test.path + ' -> ' + navigations.length + ' navigation(s)');
+          }
+          NODE
+
+          echo "=== Verify 3D destination HTML and core resources ==="
+          destination_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
             --output /tmp/null-room-destination.html --write-out '%{http_code}' \
             "${DEST}?root_probe=${PROBE}")"
           echo "3D destination: HTTP ${destination_status}"
-          [ "${destination_status}" = "200" ] || {
-            echo "::error::The 3D project destination is not reachable."
-            exit 1
-          }
+          [ "${destination_status}" = "200" ]
           grep -Fq '<title>NULL_ROOM_Godot</title>' /tmp/null-room-destination.html
-          echo "PASS: root-domain redirect page and 3D destination are both live."
+
+          for asset in index.js index.wasm index.pck; do
+            status="$(curl --silent --show-error --head --output /dev/null \
+              --write-out '%{http_code}' --connect-timeout 10 --max-time 40 \
+              "${DEST}${asset}?root_probe=${PROBE}" 2>/dev/null || true)"
+            echo "${asset}: HTTP ${status:-no response}"
+            [ "${status}" = "200" ]
+          done
+          echo "PASS: root redirect is single-shot and 3D destination is live."
