@@ -27,11 +27,15 @@
       const fallback = document.getElementById("manual-entry");
       fallback.href = destination.href;
 
-      // One redirect mechanism only. Do not combine JS navigation with meta refresh.
-      // Also refuse to redirect if the browser is already at the destination.
-      const current = window.location.pathname.replace(/\\/+$/, "") || "/";
-      const target = destination.pathname.replace(/\\/+$/, "");
-      if (current !== target && current !== target + "/index.html") {
+      // Use one navigation method only. The root page has no meta-refresh tag.
+      const currentPath = window.location.pathname;
+      const targetPath = destination.pathname;
+      const alreadyAtDestination =
+        currentPath === targetPath ||
+        currentPath === targetPath.slice(0, -1) ||
+        currentPath === targetPath + "index.html";
+
+      if (!alreadyAtDestination) {
         window.location.replace(destination.href);
       }
     })();
