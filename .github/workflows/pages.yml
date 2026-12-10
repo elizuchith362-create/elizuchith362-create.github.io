@@ -1,0 +1,55 @@
+name: Publish NULL ROOM root redirect
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: null-room-root-pages
+  cancel-in-progress: true
+
+jobs:
+  prepare-pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out root-site files
+        uses: actions/checkout@v4
+
+      - name: Verify redirect page points to the project site
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s index.html
+          grep -Fq 'https://elizuchith362-create.github.io/NULL_ROOM-3D/' index.html
+          echo "Root redirect page is present and targets the validated 3D project site."
+
+      - name: Upload small root-site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+  deploy:
+    needs: prepare-pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages and enable it for this repository
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Deploy root redirect site
+        id: deployment
+        uses: actions/deploy-pages@v4
