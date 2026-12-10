@@ -21,11 +21,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
+      - name: Check out the exact commit under test
+        uses: actions/checkout@v4
+
       - name: Check that the root page cannot auto-navigate
         shell: bash
         run: |
           set -euo pipefail
-          if grep -Eiq 'http-equiv[[:space:]]*=[[:space:]]*["\x27]?refresh|<script|window[.]location|location[.](replace|assign|href)|onload[[:space:]]*=|onclick[[:space:]]*=' index.html; then
+          if grep -Eiq 'http-equiv.*refresh|<script|window[.]location|location[.](replace|assign|href)|onload[[:space:]]*=|onclick[[:space:]]*=' index.html; then
             echo "::error::The root page contains an automatic navigation mechanism."
             exit 1
           fi
@@ -68,7 +71,7 @@ jobs:
             sleep 5
           done
 
-          if grep -Eiq 'http-equiv[[:space:]]*=[[:space:]]*["\x27]?refresh|<script|window[.]location|location[.](replace|assign|href)|onload[[:space:]]*=|onclick[[:space:]]*=' /tmp/live-root.html; then
+          if grep -Eiq 'http-equiv.*refresh|<script|window[.]location|location[.](replace|assign|href)|onload[[:space:]]*=|onclick[[:space:]]*=' /tmp/live-root.html; then
             echo "::error::The live root page still contains automatic navigation."
             exit 1
           fi
