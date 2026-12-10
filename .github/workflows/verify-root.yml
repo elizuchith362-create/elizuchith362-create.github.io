@@ -42,7 +42,7 @@ jobs:
               echo "::error::Root path ${path} is not served."
               exit 1
             }
-            if grep -Eiq 'http-equiv=["'\''"]?refresh' "${file}"; then
+            if grep -Eiq 'http-equiv=.*refresh' "${file}"; then
               echo "::error::A second meta-refresh redirect was found."
               exit 1
             fi
