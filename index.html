@@ -4,42 +4,54 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <meta name="nullroom-root-build" content="2026-12-11-single-redirect-v2">
-  <link rel="canonical" href="https://elizuchith362-create.github.io/NULL_ROOM-3D/">
-  <title>NULL ROOM · 正在打开</title>
+  <meta name="nullroom-root-build" content="2026-12-11-static-entry-v1">
+  <link rel="canonical" href="https://elizuchith362-create.github.io/">
+  <title>NULL ROOM · 游戏入口</title>
   <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
-    body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #17191e; color: #f1eee7; }
-    main { max-width: 32rem; padding: 2rem; text-align: center; }
-    p { color: #b9b8b3; line-height: 1.7; }
-    a { color: #d9c5a0; }
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #17191e;
+      color: #f1eee7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    main {
+      width: min(100%, 34rem);
+      padding: 32px 24px;
+      text-align: center;
+      border: 1px solid #45413a;
+      border-radius: 18px;
+      background: #202229;
+    }
+    h1 { margin: 0 0 12px; letter-spacing: .08em; }
+    p { color: #c2c0ba; line-height: 1.7; }
+    .entry {
+      display: inline-block;
+      margin-top: 14px;
+      padding: 14px 24px;
+      border-radius: 10px;
+      background: #d9c5a0;
+      color: #211f1a;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .entry:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+    small { display: block; margin-top: 18px; color: #96969a; }
   </style>
 </head>
 <body>
   <main>
     <h1>NULL ROOM</h1>
-    <p>正在进入 3D 游戏……</p>
-    <p><a id="manual-entry" href="https://elizuchith362-create.github.io/NULL_ROOM-3D/">如果没有自动进入，请点击这里</a></p>
+    <p>自动跳转已关闭。点击下方按钮进入 3D 游戏。</p>
+    <a class="entry" id="manual-entry" href="https://elizuchith362-create.github.io/NULL_ROOM-3D/">进入 NULL ROOM 3D</a>
+    <small>这是一个静态入口页，不会自动刷新或跳转。</small>
   </main>
-  <script>
-    (() => {
-      "use strict";
-      const destination = new URL("/NULL_ROOM-3D/", window.location.origin);
-      const fallback = document.getElementById("manual-entry");
-      fallback.href = destination.href;
-
-      // Use one navigation method only. The root page has no meta-refresh tag.
-      const currentPath = window.location.pathname;
-      const targetPath = destination.pathname;
-      const alreadyAtDestination =
-        currentPath === targetPath ||
-        currentPath === targetPath.slice(0, -1) ||
-        currentPath === targetPath + "index.html";
-
-      if (!alreadyAtDestination) {
-        window.location.replace(destination.href);
-      }
-    })();
-  </script>
 </body>
 </html>
