@@ -1,4 +1,4 @@
-name: Verify NULL ROOM root redirect
+name: Verify NULL ROOM static root entry
 
 on:
   push:
@@ -13,109 +13,69 @@ permissions:
   contents: read
 
 concurrency:
-  group: null-room-root-pages-verification
+  group: null-room-root-entry-verification
   cancel-in-progress: true
 
 jobs:
-  verify-root:
+  verify-root-entry:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Check out the exact root-page revision
-        uses: actions/checkout@v4
-
-      - name: Execute the actual root redirect script against destination paths
+      - name: Check that the root page cannot auto-navigate
         shell: bash
         run: |
           set -euo pipefail
-          if grep -Eiq 'http-equiv=.*refresh' index.html; then
-            echo "::error::The root page must not contain a meta-refresh redirect."
+          if grep -Eiq 'http-equiv[[:space:]]*=[[:space:]]*["\x27]?refresh|<script|window[.]location|location[.](replace|assign|href)|onload[[:space:]]*=|onclick[[:space:]]*=' index.html; then
+            echo "::error::The root page contains an automatic navigation mechanism."
             exit 1
           fi
-          count="$(grep -o 'window\.location\.replace' index.html | wc -l | tr -d ' ')"
-          [ "${count}" = "1" ] || {
-            echo "::error::Expected exactly one JavaScript navigation, found ${count}."
-            exit 1
-          }
           node <<'NODE'
           const fs = require('node:fs');
-          const vm = require('node:vm');
           const html = fs.readFileSync('index.html', 'utf8');
-          const match = html.match(/<script>([\s\S]*?)<\/script>/i);
-          if (!match) throw new Error('Redirect script not found');
-          const script = match[1];
-          const origin = 'https://elizuchith362-create.github.io';
-          const destination = origin + '/NULL_ROOM-3D/';
-          const cases = [
-            { path: '/', expected: 1 },
-            { path: '/index.html', expected: 1 },
-            { path: '/NULL_ROOM-3D', expected: 0 },
-            { path: '/NULL_ROOM-3D/', expected: 0 },
-            { path: '/NULL_ROOM-3D/index.html', expected: 0 }
-          ];
-          for (const test of cases) {
-            const navigations = [];
-            const fallback = { href: '' };
-            const context = {
-              URL,
-              window: {
-                location: {
-                  origin,
-                  pathname: test.path,
-                  replace: url => navigations.push(url)
-                }
-              },
-              document: { getElementById: () => fallback }
-            };
-            vm.runInNewContext(script, context);
-            if (navigations.length !== test.expected) {
-              throw new Error(test.path + ': expected ' + test.expected +
-                ' navigation(s), got ' + navigations.length);
-            }
-            if (test.expected && navigations[0] !== destination) {
-              throw new Error(test.path + ': unexpected destination ' + navigations[0]);
-            }
-            if (fallback.href !== destination) {
-              throw new Error(test.path + ': fallback link has wrong destination');
-            }
-            console.log('PASS ' + test.path + ' -> ' + navigations.length + ' navigation(s)');
+          const expected = 'https://elizuchith362-create.github.io/NULL_ROOM-3D/';
+          const matches = [...html.matchAll(/<a\b[^>]*\bid=["']manual-entry["'][^>]*\bhref=["']([^"']+)["'][^>]*>/gi)];
+          if (matches.length !== 1) {
+            throw new Error('Expected exactly one manual entry link, found ' + matches.length);
           }
+          if (matches[0][1] !== expected) {
+            throw new Error('Entry link points to ' + matches[0][1] + ', expected ' + expected);
+          }
+          if (/<script\b/i.test(html) || /http-equiv\s*=\s*["']?refresh/i.test(html)) {
+            throw new Error('Root page must not contain scripts or meta refresh');
+          }
+          console.log('PASS: one manual entry link; no scripts, refreshes, or automatic navigation.');
           NODE
 
-      - name: Wait for this exact redirect revision to reach GitHub Pages
+      - name: Verify the static entry page and 3D game are live
         shell: bash
         run: |
           set -euo pipefail
           ROOT="https://elizuchith362-create.github.io"
-          MARKER='name="nullroom-root-build" content="2026-12-11-single-redirect-v2"'
+          MARKER='name="nullroom-root-build" content="2026-12-11-static-entry-v1"'
           for attempt in $(seq 1 24); do
             status="$(curl --silent --show-error --connect-timeout 10 --max-time 20 \
               --header 'Cache-Control: no-cache' \
               --output /tmp/live-root.html --write-out '%{http_code}' \
               "${ROOT}/index.html?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${attempt}" 2>/dev/null || true)"
             if [ "${status}" = "200" ] && grep -Fq "${MARKER}" /tmp/live-root.html; then
-              echo "Live root page serves the current single-redirect revision."
+              echo "Live root page serves the static-entry revision."
               break
             fi
             if [ "${attempt}" = "24" ]; then
-              echo "::error::GitHub Pages did not publish the current root-page revision (last HTTP ${status:-none})."
+              echo "::error::GitHub Pages did not publish the current static-entry revision (last HTTP ${status:-none})."
               exit 1
             fi
             sleep 5
           done
 
-          if grep -Eiq 'http-equiv=.*refresh' /tmp/live-root.html; then
-            echo "::error::The live root page still contains a meta-refresh redirect."
+          if grep -Eiq 'http-equiv[[:space:]]*=[[:space:]]*["\x27]?refresh|<script|window[.]location|location[.](replace|assign|href)|onload[[:space:]]*=|onclick[[:space:]]*=' /tmp/live-root.html; then
+            echo "::error::The live root page still contains automatic navigation."
             exit 1
           fi
-          count="$(grep -o 'window\.location\.replace' /tmp/live-root.html | wc -l | tr -d ' ')"
-          [ "${count}" = "1" ] || {
-            echo "::error::Live root page has ${count} JavaScript redirects; expected one."
-            exit 1
-          }
+          grep -Fq 'id="manual-entry" href="${ROOT}/NULL_ROOM-3D/"' /tmp/live-root.html
 
-          echo "=== Verify the live 3D destination ==="
           DEST="${ROOT}/NULL_ROOM-3D/"
+          echo "=== Verify the 3D destination without following redirects ==="
           status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
             --output /tmp/null-room-destination.html --write-out '%{http_code}' \
             "${DEST}?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")"
@@ -130,4 +90,4 @@ jobs:
             echo "${asset}: HTTP ${status:-no response}"
             [ "${status}" = "200" ]
           done
-          echo "PASS: tested one redirect, destination does not redirect back, and game assets are live."
+          echo "PASS: root is a static one-tap entry; destination and game assets are reachable."
