@@ -75,7 +75,7 @@ jobs:
             echo "::error::The live root page still contains automatic navigation."
             exit 1
           fi
-          grep -Fq 'id="manual-entry" href="${ROOT}/NULL_ROOM-3D/"' /tmp/live-root.html
+          grep -Fq "id=\"manual-entry\" href=\"${ROOT}/NULL_ROOM-3D/\"" /tmp/live-root.html
 
           DEST="${ROOT}/NULL_ROOM-3D/"
           echo "=== Verify the 3D destination without following redirects ==="
