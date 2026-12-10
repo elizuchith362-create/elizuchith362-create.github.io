@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="0; url=https://elizuchith362-create.github.io/NULL_ROOM-3D/">
   <meta name="robots" content="noindex">
+  <link rel="canonical" href="https://elizuchith362-create.github.io/NULL_ROOM-3D/">
   <title>NULL ROOM · 正在打开</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
@@ -18,10 +18,23 @@
   <main>
     <h1>NULL ROOM</h1>
     <p>正在进入 3D 游戏……</p>
-    <p>如果没有自动跳转，请<a href="https://elizuchith362-create.github.io/NULL_ROOM-3D/">点击这里进入游戏</a>。</p>
+    <p><a id="manual-entry" href="https://elizuchith362-create.github.io/NULL_ROOM-3D/">如果没有自动进入，请点击这里</a></p>
   </main>
   <script>
-    window.location.replace("https://elizuchith362-create.github.io/NULL_ROOM-3D/");
+    (() => {
+      "use strict";
+      const destination = new URL("/NULL_ROOM-3D/", window.location.origin);
+      const fallback = document.getElementById("manual-entry");
+      fallback.href = destination.href;
+
+      // One redirect mechanism only. Do not combine JS navigation with meta refresh.
+      // Also refuse to redirect if the browser is already at the destination.
+      const current = window.location.pathname.replace(/\\/+$/, "") || "/";
+      const target = destination.pathname.replace(/\\/+$/, "");
+      if (current !== target && current !== target + "/index.html") {
+        window.location.replace(destination.href);
+      }
+    })();
   </script>
 </body>
 </html>
