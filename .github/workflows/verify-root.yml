@@ -1,11 +1,12 @@
 name: Verify NULL ROOM root redirect
 
 on:
-  workflow_run:
-    workflows:
-      - pages build and deployment
-    types:
-      - completed
+  push:
+    branches:
+      - main
+    paths:
+      - index.html
+      - .github/workflows/verify-root.yml
   workflow_dispatch:
 
 permissions:
@@ -17,51 +18,29 @@ concurrency:
 
 jobs:
   verify-root:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: Verify live root HTML uses one guarded redirect
+      - name: Check out the exact root-page revision
+        uses: actions/checkout@v4
+
+      - name: Execute the actual root redirect script against destination paths
         shell: bash
         run: |
           set -euo pipefail
-          ROOT="https://elizuchith362-create.github.io"
-          DEST="${ROOT}/NULL_ROOM-3D/"
-          PROBE="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-
-          for path in "/" "/index.html"; do
-            file="/tmp/root-$(echo "${path}" | tr '/.' '__').html"
-            status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
-              --header 'Cache-Control: no-cache' \
-              --output "${file}" --write-out '%{http_code}' \
-              "${ROOT}${path}?root_probe=${PROBE}")"
-            echo "${path}: HTTP ${status}"
-            [ "${status}" = "200" ] || {
-              echo "::error::Root path ${path} is not served."
-              exit 1
-            }
-            if grep -Eiq 'http-equiv=.*refresh' "${file}"; then
-              echo "::error::A second meta-refresh redirect was found."
-              exit 1
-            fi
-            count="$(grep -o 'window\.location\.replace' "${file}" | wc -l | tr -d ' ')"
-            [ "${count}" = "1" ] || {
-              echo "::error::Expected exactly one JavaScript navigation, found ${count}."
-              exit 1
-            }
-            grep -Fq "${DEST}" "${file}" || {
-              echo "::error::Root path ${path} does not point to the NULL_ROOM-3D project site."
-              exit 1
-            }
-          done
-
-          echo "=== Execute the actual redirect script in a path simulation ==="
+          if grep -Eiq 'http-equiv=.*refresh' index.html; then
+            echo "::error::The root page must not contain a meta-refresh redirect."
+            exit 1
+          fi
+          count="$(grep -o 'window\.location\.replace' index.html | wc -l | tr -d ' ')"
+          [ "${count}" = "1" ] || {
+            echo "::error::Expected exactly one JavaScript navigation, found ${count}."
+            exit 1
+          }
           node <<'NODE'
           const fs = require('node:fs');
           const vm = require('node:vm');
-          const html = fs.readFileSync('/tmp/root-__.html', 'utf8');
+          const html = fs.readFileSync('index.html', 'utf8');
           const match = html.match(/<script>([\s\S]*?)<\/script>/i);
           if (!match) throw new Error('Redirect script not found');
           const script = match[1];
@@ -94,7 +73,7 @@ jobs:
                 ' navigation(s), got ' + navigations.length);
             }
             if (test.expected && navigations[0] !== destination) {
-              throw new Error(test.path + ': unexpected target ' + navigations[0]);
+              throw new Error(test.path + ': unexpected destination ' + navigations[0]);
             }
             if (fallback.href !== destination) {
               throw new Error(test.path + ': fallback link has wrong destination');
@@ -103,19 +82,52 @@ jobs:
           }
           NODE
 
-          echo "=== Verify 3D destination HTML and core resources ==="
-          destination_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+      - name: Wait for this exact redirect revision to reach GitHub Pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="https://elizuchith362-create.github.io"
+          MARKER='name="nullroom-root-build" content="2026-12-11-single-redirect-v2"'
+          for attempt in $(seq 1 24); do
+            status="$(curl --silent --show-error --connect-timeout 10 --max-time 20 \
+              --header 'Cache-Control: no-cache' \
+              --output /tmp/live-root.html --write-out '%{http_code}' \
+              "${ROOT}/index.html?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${attempt}" 2>/dev/null || true)"
+            if [ "${status}" = "200" ] && grep -Fq "${MARKER}" /tmp/live-root.html; then
+              echo "Live root page serves the current single-redirect revision."
+              break
+            fi
+            if [ "${attempt}" = "24" ]; then
+              echo "::error::GitHub Pages did not publish the current root-page revision (last HTTP ${status:-none})."
+              exit 1
+            fi
+            sleep 5
+          done
+
+          if grep -Eiq 'http-equiv=.*refresh' /tmp/live-root.html; then
+            echo "::error::The live root page still contains a meta-refresh redirect."
+            exit 1
+          fi
+          count="$(grep -o 'window\.location\.replace' /tmp/live-root.html | wc -l | tr -d ' ')"
+          [ "${count}" = "1" ] || {
+            echo "::error::Live root page has ${count} JavaScript redirects; expected one."
+            exit 1
+          }
+
+          echo "=== Verify the live 3D destination ==="
+          DEST="${ROOT}/NULL_ROOM-3D/"
+          status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
             --output /tmp/null-room-destination.html --write-out '%{http_code}' \
-            "${DEST}?root_probe=${PROBE}")"
-          echo "3D destination: HTTP ${destination_status}"
-          [ "${destination_status}" = "200" ]
+            "${DEST}?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")"
+          echo "3D destination HTTP ${status}"
+          [ "${status}" = "200" ]
           grep -Fq '<title>NULL_ROOM_Godot</title>' /tmp/null-room-destination.html
 
           for asset in index.js index.wasm index.pck; do
             status="$(curl --silent --show-error --head --output /dev/null \
               --write-out '%{http_code}' --connect-timeout 10 --max-time 40 \
-              "${DEST}${asset}?root_probe=${PROBE}" 2>/dev/null || true)"
+              "${DEST}${asset}?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" 2>/dev/null || true)"
             echo "${asset}: HTTP ${status:-no response}"
             [ "${status}" = "200" ]
           done
-          echo "PASS: root redirect is single-shot and 3D destination is live."
+          echo "PASS: tested one redirect, destination does not redirect back, and game assets are live."
