@@ -1,0 +1,67 @@
+name: Verify NULL ROOM root redirect
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/verify-root.yml
+  workflow_run:
+    workflows:
+      - Publish NULL ROOM root redirect
+    types:
+      - completed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: null-room-root-pages-verification
+  cancel-in-progress: true
+
+jobs:
+  verify-root:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify root-domain redirect and 3D destination
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="https://elizuchith362-create.github.io"
+          DEST="${ROOT}/NULL_ROOM-3D/"
+          PROBE="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          for path in "/" "/index.html"; do
+            file="/tmp/root-$(echo "${path}" | tr '/.' '__').html"
+            status="$(curl --location --silent --show-error \
+              --connect-timeout 10 --max-time 30 \
+              --header 'Cache-Control: no-cache' \
+              --output "${file}" --write-out '%{http_code}' \
+              "${ROOT}${path}?root_probe=${PROBE}")"
+            echo "${path}: HTTP ${status}"
+            [ "${status}" = "200" ] || {
+              echo "::error::Root path ${path} is not served."
+              exit 1
+            }
+            grep -Fq "${DEST}" "${file}" || {
+              echo "::error::Root path ${path} does not point to the NULL_ROOM-3D project site."
+              exit 1
+            }
+          done
+
+          destination_status="$(curl --location --silent --show-error \
+            --connect-timeout 10 --max-time 30 \
+            --output /tmp/null-room-destination.html --write-out '%{http_code}' \
+            "${DEST}?root_probe=${PROBE}")"
+          echo "3D destination: HTTP ${destination_status}"
+          [ "${destination_status}" = "200" ] || {
+            echo "::error::The 3D project destination is not reachable."
+            exit 1
+          }
+          grep -Fq '<title>NULL_ROOM_Godot</title>' /tmp/null-room-destination.html
+          echo "PASS: root-domain redirect page and 3D destination are both live."
